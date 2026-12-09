@@ -47,6 +47,14 @@ La demo comença amb 9 no socis i 1 soci, per provar l’última plaça, la rese
 
 Quan es modifiqui Apps Script després de publicar-lo: **Implementar → Gestionar implementaciones → llapis → Nueva versión → Implementar**, conservant la mateixa URL.
 
+### Correcció del canvi de setmana (versió 2)
+
+La primera versió podia llegir una data del full com a objecte `Date` i tornar-la a escriure com a text llarg («Mon Dec 07 2026…»). Comparar aquest text amb `2026-12-14` impedia traslladar les files antigues a l’històric, tot i haver actualitzat el títol.
+
+La versió 2 normalitza dates reals de Sheets, dates ISO, dates locals i aquests textos llargs abans de comparar les setmanes. També recupera el format llegible de les hores d’inscripció i baixa, i fixa text pla a les escriptures noves. Fa servir la zona horària del full per interpretar dates ja existents. Una data no reconeguda atura l’operació abans d’esborrar cap fila.
+
+Per aplicar-la, substitueix tot `Código.gs` pel fitxer `google-apps-script/Code.gs` actualitzat i publica una nova versió de la implementació existent. En tornar a obrir l’app, les files antigues es traslladaran primer a «Històric» i després es netejarà «Llista actual». Es mantenen els ID, les claus, els estats i les baixes; reobrir l’app no duplica les files arxivades.
+
 La versió real no estarà connectada fins que s’hagi configurat `apiUrl`. Sense aquesta URL, la pantalla mostra clarament el mode de demostració.
 
 ## Comprovacions

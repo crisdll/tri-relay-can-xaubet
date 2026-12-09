@@ -7,7 +7,7 @@ class AppError extends Error {}
 function response_(value) {
   return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
 }
-function doGet() { return response_({ ok: true, service: 'Tri Relay · Can Xaubet', version: 1 }); }
+function doGet() { return response_({ ok: true, service: 'Tri Relay · Can Xaubet', version: 2 }); }
 function doPost(e) {
   let lock;
   try {
@@ -27,7 +27,7 @@ function doPost(e) {
     writeRecords_(sheet, records);
     updateHeading_(sheet, week, records);
     SpreadsheetApp.flush();
-    return response_(Object.assign({ ok: true }, result));
+    return response_(Object.assign({ ok: true, version: 2 }, result));
   } catch (error) {
     if (!(error instanceof AppError)) console.error('Can Xaubet: error intern.');
     return response_({ ok: false, error: error instanceof AppError ? error.message : 'No hem pogut accedir a la llista. Torna-ho a provar.' });
@@ -155,11 +155,50 @@ function literalRows_(sheet, row, values) {
   if (!values.length) return;
   // Text literal, inclosos noms que comencen per =: mai s’executen com a fórmules.
   const rich = values.map(function (cells) { return cells.map(function (cell) { return SpreadsheetApp.newRichTextValue().setText(String(cell)).build(); }); });
-  sheet.getRange(row, 1, values.length, values[0].length).setRichTextValues(rich);
+  sheet.getRange(row, 1, values.length, values[0].length).setNumberFormat('@').setRichTextValues(rich);
+}
+function validDay_(text) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(text + 'T12:00:00Z');
+  return !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+function dateCell_(value, timezone, timestamp) {
+  const format = timestamp ? 'dd/MM/yyyy HH:mm:ss' : 'yyyy-MM-dd';
+  // Sheets pot retornar un Date encara que s’hi hagués escrit text.
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    if (isNaN(value.getTime())) throw new AppError('Hi ha una data no vàlida al full.');
+    return Utilities.formatDate(value, timezone, format);
+  }
+  const text = String(value === null || value === undefined ? '' : value).trim();
+  if (!text && timestamp) return '';
+  if (!timestamp && validDay_(text)) return text;
+  const local = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{2}):(\d{2}):(\d{2}))?$/);
+  if (local) {
+    const day = local[3] + '-' + ('0' + local[2]).slice(-2) + '-' + ('0' + local[1]).slice(-2);
+    if (validDay_(day) && (!timestamp || local[4] && Number(local[4]) < 24 && Number(local[5]) < 60 && Number(local[6]) < 60)) {
+      return timestamp ? ('0' + local[1]).slice(-2) + '/' + ('0' + local[2]).slice(-2) + '/' + local[3] + ' ' + local[4] + ':' + local[5] + ':' + local[6] : day;
+    }
+  }
+  // Recupera el text generat per String(Date) en la versió anterior.
+  // Elimina el nom traduït de la zona; GMT+0100 ja n’indica el desplaçament.
+  const nativeText = text.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} \d{1,2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4}$/.test(nativeText)) {
+    const date = new Date(nativeText);
+    if (!isNaN(date.getTime())) return Utilities.formatDate(date, timezone, format);
+  }
+  throw new AppError('Revisa la data de la columna «' + (timestamp ? 'Inscrit el / Baixa el' : 'Dilluns') + '». No s’ha esborrat cap inscripció.');
 }
 function rawRows_(sheet) {
   const count = sheet.getLastRow() - FIRST_ROW + 1;
-  return count > 0 ? sheet.getRange(FIRST_ROW, 1, count, HEADERS.length).getValues().filter(function (r) { return r[9]; }) : [];
+  if (count <= 0) return [];
+  const timezone = sheet.getParent().getSpreadsheetTimeZone();
+  return sheet.getRange(FIRST_ROW, 1, count, HEADERS.length).getValues().filter(function (r) { return r[9]; }).map(function (row) {
+    const normalized = row.slice();
+    normalized[5] = dateCell_(row[5], timezone, false);
+    normalized[6] = dateCell_(row[6], timezone, true);
+    normalized[7] = dateCell_(row[7], timezone, true);
+    return normalized;
+  });
 }
 function currentSheet_(week) {
   const book = book_();
